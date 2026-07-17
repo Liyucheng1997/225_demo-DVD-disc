@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "dvd-demo",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "http.server", "8215"],
+      "port": 8215
+    }
+  ]
+}

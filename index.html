@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DVD 光盘原理可视化 — 刻录 · 读取 · 显示</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #0a0e17; font-family: "Microsoft YaHei", "PingFang SC", sans-serif; color: #dde3ee; }
+  #app { display: flex; width: 100%; height: 100%; }
+  #canvas-wrap { flex: 1; position: relative; min-width: 0; }
+  #three-canvas { display: block; width: 100%; height: 100%; }
+
+  /* 侧边栏 */
+  #sidebar {
+    width: 340px; flex-shrink: 0; height: 100%; overflow-y: auto;
+    background: linear-gradient(180deg, #101624 0%, #0b1020 100%);
+    border-left: 1px solid #232c42; padding: 18px 18px 30px;
+  }
+  #sidebar h1 { font-size: 19px; letter-spacing: 1px; margin-bottom: 4px; color: #fff; }
+  #sidebar .sub { font-size: 12px; color: #7c8aa5; margin-bottom: 16px; }
+
+  .stage-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 16px; }
+  .stage-btns button {
+    padding: 10px 6px; border: 1px solid #2a3552; border-radius: 8px;
+    background: #161d30; color: #aab6cf; font-size: 14px; cursor: pointer;
+    transition: all .2s; font-family: inherit;
+  }
+  .stage-btns button:hover { border-color: #4a6cf7; color: #fff; }
+  .stage-btns button.active {
+    background: linear-gradient(135deg, #2743a8, #4a6cf7); color: #fff; border-color: #4a6cf7;
+    box-shadow: 0 2px 12px rgba(74,108,247,.35);
+  }
+  .stage-btns button .num { display: block; font-size: 11px; opacity: .65; margin-bottom: 2px; }
+
+  #explain {
+    font-size: 13px; line-height: 1.75; color: #c3cde0;
+    background: #131a2c; border: 1px solid #222c46; border-radius: 10px;
+    padding: 14px; margin-bottom: 14px;
+  }
+  #explain h2 { font-size: 15px; color: #ffd166; margin-bottom: 8px; }
+  #explain p { margin-bottom: 8px; }
+  #explain .term { color: #6ee7ff; }
+  #explain .warn { color: #ff9e7d; }
+  #explain ul { padding-left: 18px; margin-bottom: 8px; }
+  #explain li { margin-bottom: 4px; }
+  #explain .note { font-size: 12px; color: #8090ad; border-top: 1px dashed #2a3552; padding-top: 8px; margin-top: 8px; }
+
+  /* 层结构图例 */
+  #legend { display: none; background: #131a2c; border: 1px solid #222c46; border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; }
+  #legend.show { display: block; }
+  #legend .row { display: flex; align-items: center; gap: 8px; font-size: 12.5px; margin-bottom: 6px; }
+  #legend .sw { width: 14px; height: 14px; border-radius: 3px; flex-shrink: 0; }
+
+  /* 比特流 */
+  #bitbox { display: none; background: #0d1322; border: 1px solid #222c46; border-radius: 10px; padding: 10px 12px; margin-bottom: 14px; }
+  #bitbox.show { display: block; }
+  #bitbox .cap { font-size: 12px; color: #7c8aa5; margin-bottom: 6px; }
+  #bitstream { font-family: Consolas, monospace; font-size: 13px; letter-spacing: 2px; color: #57e389; word-break: break-all; min-height: 36px; }
+
+  /* 解码画面 */
+  #decodebox { display: none; background: #131a2c; border: 1px solid #222c46; border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; text-align: center; }
+  #decodebox.show { display: block; }
+  #decodebox .cap { font-size: 12px; color: #7c8aa5; margin-bottom: 8px; text-align: left; }
+  #decode-canvas { image-rendering: pixelated; border: 1px solid #2a3552; border-radius: 6px; background: #05070d; }
+  #decode-status { font-size: 12px; color: #ffd166; margin-top: 8px; }
+
+  /* 播放控制 */
+  #controls { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+  #controls button {
+    padding: 8px 16px; border: 1px solid #2a3552; border-radius: 8px;
+    background: #161d30; color: #dde3ee; cursor: pointer; font-size: 13px; font-family: inherit;
+  }
+  #controls button:hover { border-color: #4a6cf7; }
+  #controls label { font-size: 12px; color: #7c8aa5; }
+  #controls input[type=range] { width: 90px; accent-color: #4a6cf7; }
+
+  /* 底部信号示波器 */
+  #scope-wrap {
+    position: absolute; left: 12px; right: 12px; bottom: 12px; height: 170px;
+    background: rgba(10,14,23,.88); border: 1px solid #232c42; border-radius: 12px;
+    padding: 8px 12px 6px; display: none; backdrop-filter: blur(4px);
+  }
+  #scope-wrap.show { display: block; }
+  #scope-wrap .cap { font-size: 11.5px; color: #7c8aa5; margin-bottom: 4px; }
+  #scope { display: block; width: 100%; height: 138px; }
+
+  /* 3D 中的层标签 */
+  .layer-label {
+    position: absolute; transform: translate(-0%, -50%); pointer-events: none;
+    font-size: 12.5px; color: #fff; background: rgba(16,22,36,.85);
+    border: 1px solid #35426a; border-left: 3px solid var(--c, #888);
+    padding: 3px 9px; border-radius: 6px; white-space: nowrap; display: none;
+  }
+
+  #hint { position: absolute; left: 14px; top: 12px; font-size: 12px; color: #66738f; pointer-events: none; }
+
+  /* 转速仪表 */
+  #rpm-hud {
+    position: absolute; right: 14px; top: 12px; display: none;
+    background: rgba(10,14,23,.85); border: 1px solid #232c42; border-radius: 10px;
+    padding: 8px 12px; font-size: 12px; backdrop-filter: blur(4px); min-width: 168px;
+  }
+  #rpm-hud.show { display: block; }
+  #rpm-hud .row { display: flex; justify-content: space-between; gap: 12px; margin: 3px 0; color: #7c8aa5; }
+  #rpm-hud .row b { color: #6ee7ff; font-weight: 600; font-family: Consolas, monospace; }
+
+  /* 电视机样式 */
+  #tv-frame {
+    display: inline-block; padding: 10px 10px 6px; border-radius: 12px;
+    background: linear-gradient(160deg, #3a3f52, #22263a);
+    border: 1px solid #4a5170; box-shadow: inset 0 2px 6px rgba(0,0,0,.5);
+  }
+  #tv-frame .tv-foot { font-size: 10px; color: #8a93ad; letter-spacing: 3px; margin-top: 4px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="canvas-wrap">
+    <canvas id="three-canvas"></canvas>
+    <div id="hint">🖱️ 拖动旋转视角 · 滚轮缩放</div>
+    <div id="scope-wrap">
+      <div class="cap" id="scope-cap"></div>
+      <canvas id="scope"></canvas>
+    </div>
+    <div id="rpm-hud">
+      <div class="row"><span>盘片转速</span><b id="hud-rpm">—</b></div>
+      <div class="row"><span>激光头半径</span><b id="hud-r">—</b></div>
+      <div class="row"><span>轨道线速度</span><b id="hud-v">恒定 (CLV)</b></div>
+    </div>
+    <div class="layer-label" id="lbl-label" style="--c:#c874e8">印刷标签层(0.1 mm)</div>
+    <div class="layer-label" id="lbl-reflect" style="--c:#cfd6e4">铝反射层(约 50 nm)——像镜子一样反射激光</div>
+    <div class="layer-label" id="lbl-data" style="--c:#ff8f5c">数据记录层——螺旋轨道上的凹坑(pit)与平面(land)</div>
+    <div class="layer-label" id="lbl-poly" style="--c:#6ee7ff">聚碳酸酯透明基板(0.6 mm)——激光从这一侧射入</div>
+  </div>
+
+  <div id="sidebar">
+    <h1>💿 DVD 光盘原理可视化</h1>
+    <div class="sub">刻录 → 读取 → 解码显示 · 交互式 3D 演示</div>
+
+    <div class="stage-btns">
+      <button id="btn-0" class="active"><span class="num">第 1 步</span>光盘结构</button>
+      <button id="btn-1"><span class="num">第 2 步</span>激光刻录</button>
+      <button id="btn-2"><span class="num">第 3 步</span>激光读取</button>
+      <button id="btn-3"><span class="num">第 4 步</span>解码显示</button>
+    </div>
+
+    <div id="controls">
+      <button id="btn-play">⏸ 暂停</button>
+      <button id="btn-reset">⟲ 重置</button>
+      <label>速度</label>
+      <input type="range" id="speed" min="10" max="600" value="70">
+    </div>
+
+    <div id="explain"></div>
+
+    <div id="legend">
+      <div class="row"><span class="sw" style="background:#c874e8"></span>印刷标签层 —— 盘面图案</div>
+      <div class="row"><span class="sw" style="background:#e8edf5"></span>铝反射层 —— 反射激光的"镜子"</div>
+      <div class="row"><span class="sw" style="background:#ff8f5c"></span>数据层 —— 凹坑与平面记录 0 和 1</div>
+      <div class="row"><span class="sw" style="background:#7fd8ff"></span>聚碳酸酯基板 —— 透明保护,激光由此进入</div>
+    </div>
+
+    <div id="bitbox">
+      <div class="cap">读出的比特流(简化:凹坑=1,平面=0)</div>
+      <div id="bitstream"></div>
+    </div>
+
+    <div id="decodebox">
+      <div class="cap">比特流 → 逐行扫描 → 实时画面(每帧 16×16 = 256 bit)</div>
+      <div id="tv-frame">
+        <canvas id="decode-canvas" width="192" height="192" style="width:192px;height:192px;display:block;border-radius:6px"></canvas>
+        <div class="tv-foot">D V D · V I D E O</div>
+      </div>
+      <div id="decode-status">等待数据…</div>
+    </div>
+  </div>
+</div>
+
+<script type="importmap">
+{ "imports": { "three": "./lib/three.module.js" } }
+</script>
+<script type="module" src="./main.js"></script>
+</body>
+</html>
